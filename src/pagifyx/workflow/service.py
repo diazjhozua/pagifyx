@@ -114,6 +114,7 @@ def brand_text(analysis: SiteAnalysis | None, overrides: BrandOverrides) -> Bran
         name=overrides.brand_name or base.name,
         tagline=overrides.tagline or base.tagline,
         tone=base.tone,
+        generated=base.generated and not overrides.tagline,
     )
 
 
@@ -167,7 +168,7 @@ def _plan_check(
             )
         if plan.design.accent and plan.design.accent.upper() not in allowed:
             raise ValueError("Use an accent colour from the website list, or leave accent empty.")
-        check_grounding(plan, sources)
+        check_grounding(plan, brand_text(session.analysis, brand), sources)
 
     return check
 

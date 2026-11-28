@@ -50,15 +50,18 @@ def plan_json(
     *,
     sections: list[str] | None = None,
     who_headline: str | None = None,
-    body: str = "Body text.",
+    body: str = "Acme builds widgets for busy teams.",
     generated: bool = False,
     primary: str = "#1F4E79",
 ) -> str:
-    """A model reply shaped like a plan: fold, design, and panels in print order."""
+    """A model reply shaped like a plan: fold, design, and panels in print order.
+
+    The default copy uses words from the site text, so the wording check accepts it.
+    """
     chosen = sections or (HALF_SECTIONS if fold == "half" else TRI_SECTIONS)
     panels: list[dict[str, Any]] = []
     for section in chosen:
-        headline = f"Headline {section}"
+        headline = "Acme builds widgets"
         if section == "Who we are" and who_headline:
             headline = who_headline
         panels.append(
@@ -152,15 +155,17 @@ def test_blocked_site_offers_retry_and_paste(
 def test_full_flow_read_plan_revise_approve_download(
     settings: Settings, make_chat: Any, stub_scrape: None
 ) -> None:
-    chat, completions = make_chat([ANALYSIS_JSON, plan_json(), plan_json(who_headline="Shorter")])
+    chat, completions = make_chat(
+        [ANALYSIS_JSON, plan_json(), plan_json(who_headline="Widgets for busy teams")]
+    )
     client = TestClient(create_app(settings, chat))
     session_id = open_site(client)
 
     response = client.post(f"/sessions/{session_id}/fold", data=fold_form())
-    assert "Headline Cover" in response.text
+    assert "Acme builds widgets" in response.text
 
     response = client.post(f"/sessions/{session_id}/revise", data={"message": "Shorter title"})
-    assert "Shorter title" in response.text
+    assert "Widgets for busy teams" in response.text
     assert len(completions.requests) == 3
 
     response = client.post(f"/sessions/{session_id}/approve")
@@ -204,7 +209,7 @@ def test_failed_fold_change_keeps_the_previous_plan(
     assert [len(table.columns) for table in Document(built).tables] == [3, 3]
 
 
-def test_failed_revision_leaves_history_untouched(
+def test_failed_revision_leaves_the_plan_untouched(
     settings: Settings, make_chat: Any, stub_scrape: None
 ) -> None:
     chat, _ = make_chat([ANALYSIS_JSON, plan_json(), "bad", "bad"])
@@ -222,7 +227,9 @@ def test_failed_revision_leaves_history_untouched(
 def test_revision_invalidates_the_previous_download(
     settings: Settings, make_chat: Any, stub_scrape: None
 ) -> None:
-    chat, _ = make_chat([ANALYSIS_JSON, plan_json(), plan_json(who_headline="Shorter")])
+    chat, _ = make_chat(
+        [ANALYSIS_JSON, plan_json(), plan_json(who_headline="Widgets for busy teams")]
+    )
     client = TestClient(create_app(settings, chat))
     session_id = open_site(client)
     client.post(f"/sessions/{session_id}/fold", data=fold_form())
@@ -251,12 +258,12 @@ def test_contact_panel_accepts_details_typed_in_the_form(
 ) -> None:
     sections = ["Call to action", "Contact", "Cover", "What we offer", "Highlights", "Who we are"]
     body = "Call +1 555 0100 today."
-    chat, _ = make_chat([ANALYSIS_JSON, plan_json(sections=sections, body=body)])
+    chat, _ = make_chat([ANALYSIS_JSON, plan_json(sections=sections, body=body, generated=True)])
     client = TestClient(create_app(settings, chat))
     session_id = open_site(client)
 
     response = client.post(f"/sessions/{session_id}/fold", data=fold_form(phone="+1 555 0100"))
-    assert "Headline Contact" in response.text
+    assert "Acme builds widgets" in response.text
     assert "Call +1 555 0100 today." in response.text
 
 
