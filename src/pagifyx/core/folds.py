@@ -4,6 +4,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from pagifyx.core.models import FoldType, Overview, Panel, PanelSection
+from pagifyx.core.untrusted import MAX_BODY_WORDS, MAX_HEADLINE_WORDS
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,10 @@ def _check_panel(
             raise ValueError(f"Panel {number} is a Gallery panel and needs an image_id.")
     elif not panel.headline.strip():
         raise ValueError(f"Panel {number} needs a headline.")
+    if len(panel.headline.split()) > MAX_HEADLINE_WORDS:
+        raise ValueError(f"Panel {number} headline has more than {MAX_HEADLINE_WORDS} words.")
+    if len(panel.body.split()) > MAX_BODY_WORDS:
+        raise ValueError(f"Panel {number} body has more than {MAX_BODY_WORDS} words.")
     if panel.image_id is None:
         return
     if panel.image_id not in image_ids:
@@ -86,6 +91,21 @@ def _check_panel(
     if panel.image_id in used_images:
         raise ValueError(f"Image '{panel.image_id}' is used more than once.")
     used_images.add(panel.image_id)
+
+
+def drop_unknown_images(overview: Overview, image_ids: Collection[str]) -> Overview:
+    """Clear every image id the plan names that the session does not have.
+
+    The model sometimes invents an id such as "logo" when no logo exists. Dropping the id
+    keeps the panel and its copy, where rejecting the whole reply would cost a retry.
+    """
+    panels = [
+        panel
+        if panel.image_id is None or panel.image_id in image_ids
+        else panel.model_copy(update={"image_id": None})
+        for panel in overview.panels
+    ]
+    return overview.model_copy(update={"panels": panels})
 
 
 def face_panels(overview: Overview, spec: FoldSpec) -> tuple[list[Panel], list[Panel]]:
