@@ -14,7 +14,7 @@ import httpx
 from openai.types.chat import ChatCompletionMessageParam
 
 from pagifyx.core.brand import BrandOverrides
-from pagifyx.core.folds import check_plan, get_fold_spec
+from pagifyx.core.folds import check_plan, drop_unknown_images, get_fold_spec
 from pagifyx.core.grounding import check_grounding
 from pagifyx.core.models import LOGO_IMAGE_ID, BrandText, Contact, FoldType, Overview, SiteAnalysis
 from pagifyx.core.theme import (
@@ -143,6 +143,14 @@ def _sources(session: Session, brand: BrandOverrides) -> list[str]:
     ]
 
 
+def _known_image_ids(session: Session, has_logo: bool) -> set[str]:
+    """Every image id a plan may use: the site's images, plus the logo when one is listed."""
+    image_ids = {image.image_id for image in session.images}
+    if has_logo:
+        image_ids.add(LOGO_IMAGE_ID)
+    return image_ids
+
+
 def _plan_check(
     session: Session,
     has_logo: bool,
@@ -152,9 +160,7 @@ def _plan_check(
     fold: FoldType | None,
 ) -> Callable[[Overview], None]:
     """Build the check every model reply must pass before it becomes the plan."""
-    image_ids = {image.image_id for image in session.images}
-    if has_logo:
-        image_ids.add(LOGO_IMAGE_ID)
+    image_ids = _known_image_ids(session, has_logo)
     sources = _sources(session, brand)
 
     def check(plan: Overview) -> None:
@@ -278,6 +284,7 @@ class BrochureService:
                 _plan_check(
                     session, has_logo, brand, contact_available=contact_available, fold=fold
                 ),
+                _known_image_ids(session, has_logo),
             )
             if logo_upload is not None:
                 brand = replace(brand, logo_path=save_logo_upload(session, logo_upload))
@@ -305,15 +312,17 @@ class BrochureService:
                 session.analysis, brand
             ).content.contact.has_details()
             request = user_turn(revision_request(note, fold, get_fold_spec(fold).panel_count))
+            has_logo = session.effective_logo() is not None
             plan = await self._ask(
                 [*session.history, request],
                 _plan_check(
                     session,
-                    session.effective_logo() is not None,
+                    has_logo,
                     brand,
                     contact_available=contact_available,
                     fold=fold,
                 ),
+                _known_image_ids(session, has_logo),
             )
             session.overview = plan
             session.revisions.append(note)
@@ -353,8 +362,15 @@ class BrochureService:
 
     async def _ask(
         self,
-        history: list[ChatCompletionMessageParam],
+        messages: list[ChatCompletionMessageParam],
         check: Callable[[Overview], None],
+        image_ids: set[str],
     ) -> Overview:
-        """Send the conversation and accept only a plan that passes `check`."""
-        return await self._chat.complete_json([system_message(), *history], Overview, check=check)
+        """Send the messages after the system prompt. Unknown image ids are cleared first, then the
+        plan must pass `check`."""
+        return await self._chat.complete_json(
+            [system_message(), *messages],
+            Overview,
+            check=check,
+            prepare=lambda plan: drop_unknown_images(plan, image_ids),
+        )

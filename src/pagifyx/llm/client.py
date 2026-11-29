@@ -12,6 +12,7 @@ from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel
 
 from pagifyx.core.config import Settings
+from pagifyx.core.untrusted import MAX_RETRY_NOTE_CHARS, clip
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +30,15 @@ def _strip_code_fence(raw: str) -> str:
 
 
 def _parse[ModelT: BaseModel](
-    raw: str, schema: type[ModelT], check: Callable[[ModelT], None] | None
+    raw: str,
+    schema: type[ModelT],
+    prepare: Callable[[ModelT], ModelT] | None,
+    check: Callable[[ModelT], None] | None,
 ) -> ModelT:
+    """Validate the reply. `prepare` repairs known harmless slips first, then `check` must pass."""
     parsed = schema.model_validate_json(_strip_code_fence(raw))
+    if prepare is not None:
+        parsed = prepare(parsed)
     if check is not None:
         check(parsed)
     return parsed
@@ -69,13 +76,14 @@ class ChatClient:
         messages: list[ChatCompletionMessageParam],
         schema: type[ModelT],
         check: Callable[[ModelT], None] | None = None,
+        prepare: Callable[[ModelT], ModelT] | None = None,
     ) -> ModelT:
         """Return a parsed `schema` instance. On invalid output, retry once with the error."""
         raw = await self.complete(messages)
         try:
-            return _parse(raw, schema, check)
+            return _parse(raw, schema, prepare, check)
         except ValueError as exc:
-            problem = str(exc)
+            problem = clip(str(exc), MAX_RETRY_NOTE_CHARS)
             logger.warning("Model output rejected, retrying once: %s", problem)
         retry_messages: list[ChatCompletionMessageParam] = [
             *messages,
@@ -90,7 +98,7 @@ class ChatClient:
         ]
         raw = await self.complete(retry_messages)
         try:
-            return _parse(raw, schema, check)
+            return _parse(raw, schema, prepare, check)
         except ValueError as second_error:
             raise LLMError(
                 f"The model did not return valid output: {second_error}"
