@@ -5,8 +5,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from openai.types.chat import ChatCompletionMessageParam
-
 from pagifyx.core.brand import BrandOverrides
 from pagifyx.core.folds import FoldType
 from pagifyx.core.models import LOGO_IMAGE_ID, Overview, SiteAnalysis
@@ -33,7 +31,6 @@ class Session:
     settings_form: dict[str, str] = field(default_factory=dict)
     fold: FoldType | None = None
     overview: Overview | None = None
-    history: list[ChatCompletionMessageParam] = field(default_factory=list)
     revisions: list[str] = field(default_factory=list)
     brochure_path: Path | None = None
     error: str | None = None
@@ -58,7 +55,6 @@ class Session:
         self.settings_form = {}
         self.fold = None
         self.overview = None
-        self.history = []
         self.revisions = []
         self.brochure_path = None
 

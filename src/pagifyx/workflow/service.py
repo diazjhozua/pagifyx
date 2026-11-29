@@ -28,8 +28,6 @@ from pagifyx.core.untrusted import MAX_NOTE_CHARS, clean_text, clip
 from pagifyx.llm.client import ChatClient
 from pagifyx.llm.prompts import (
     analysis_request,
-    assistant_turn,
-    overview_as_json,
     plan_request,
     revision_request,
     system_message,
@@ -297,7 +295,6 @@ class BrochureService:
                 replaced_logo.unlink(missing_ok=True)
             session.fold = plan.fold
             session.overview = plan
-            session.history = [request, assistant_turn(overview_as_json(plan))]
             session.revisions = []
             session.brochure_path = None
 
@@ -313,10 +310,12 @@ class BrochureService:
             contact_available = _with_overrides(
                 session.analysis, brand
             ).content.contact.has_details()
-            request = user_turn(revision_request(note, fold, get_fold_spec(fold).panel_count))
+            request = user_turn(
+                revision_request(note, session.overview, fold, get_fold_spec(fold).panel_count)
+            )
             has_logo = session.effective_logo() is not None
             plan = await self._ask(
-                [*session.history, request],
+                [request],
                 _plan_check(
                     session,
                     has_logo,
@@ -328,11 +327,6 @@ class BrochureService:
             )
             session.overview = plan
             session.revisions.append(note)
-            session.history = [
-                *session.history,
-                request,
-                assistant_turn(overview_as_json(plan)),
-            ]
             session.brochure_path = None
 
     async def approve(self, session: Session) -> Path:
