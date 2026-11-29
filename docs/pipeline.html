@@ -16,6 +16,7 @@
       <a href="index.html">Code structure</a>
       <a href="pipeline.html" aria-current="page">How it works</a>
       <a href="flow.html">End-to-end flow</a>
+      <a href="prompt-injection.html">Prompt injection</a>
     </nav>
   </header>
 
@@ -137,7 +138,7 @@
           <li class="ai"><b>Ask the model for a plan</b><small>workflow/service.py _ask, parsed as Overview: fold, design, panels</small></li>
           <li class="code"><b>Check the plan</b><small>The chosen fold, core/folds.py check_plan, colours from the website list, core/grounding.py check_grounding. One retry if it fails.</small></li>
           <li class="state"><b>Save the logo upload</b><small>Only when a logo was uploaded. Written as logo-upload-&lt;8 hex&gt;.png or .jpeg. The logo it replaces is deleted.</small></li>
-          <li class="state"><b>Save the plan</b><small>session.fold, overview, history, brand and theme overrides. Revisions and brochure_path are reset.</small></li>
+          <li class="state"><b>Save the plan</b><small>session.fold, overview, brand and theme overrides. Revisions and brochure_path are reset.</small></li>
         </ol>
         <p class="result"><strong>Ends with:</strong> the plan page: the fold, the style, and the panels in print order. Generated panels are marked. On failure you return to the form with the message.</p>
       </article>
@@ -147,10 +148,10 @@
         <p class="when">Starts when: you send a change request. Route: <code>POST /sessions/{id}/revise</code>.</p>
         <ol class="track">
           <li class="code"><b>Take your request</b><small>web/routes.py revise, from the chat box. A blank request is refused.</small></li>
-          <li class="code"><b>Build the request</b><small>llm/prompts.py revision_request: the change, the fixed fold, and the panel count. The chat history is sent before it.</small></li>
+          <li class="code"><b>Build the request</b><small>llm/prompts.py revision_request: the current plan and the change, both fenced as data, plus the fixed fold and the panel count. Earlier chat is not sent.</small></li>
           <li class="ai"><b>Ask the model to revise</b><small>workflow/service.py revise, then _ask</small></li>
           <li class="code"><b>Check the reply</b><small>The same checks as step 2, with the fold fixed. One retry if it fails.</small></li>
-          <li class="state"><b>Replace the overview</b><small>session.overview, revisions (the note is added), history (the request and reply are added)</small></li>
+          <li class="state"><b>Replace the overview</b><small>session.overview, revisions (the note is added)</small></li>
           <li class="state"><b>Clear the old .docx</b><small>session.brochure_path is reset</small></li>
         </ol>
         <p class="result"><strong>Ends with:</strong> the updated overview. Any earlier brochure must be built again before download.</p>
@@ -181,7 +182,7 @@
           <tbody>
             <tr><th scope="row">1 Read the website</th><td>1, up to 2</td><td>Turns the site text into brand name, tagline, tone, and facts.</td><td>Browsing, robots.txt, colours, fonts, images, logo.</td></tr>
             <tr><th scope="row">2 Plan the brochure</th><td>1, up to 2</td><td>Chooses the fold, the style, and the colours, and writes the panels.</td><td>Checks the plan: fold, cover, contact rule, images, colours, numbers, and emails.</td></tr>
-            <tr><th scope="row">3 Revise</th><td>1 per request, up to 2</td><td>Rewrites the plan from your request and the chat history.</td><td>Checks the reply again.</td></tr>
+            <tr><th scope="row">3 Revise</th><td>1 per request, up to 2</td><td>Rewrites the plan from your request and the current plan.</td><td>Checks the reply again.</td></tr>
             <tr><th scope="row">4 Approve</th><td>0</td><td>Nothing.</td><td>Builds the .docx from the saved plan.</td></tr>
           </tbody>
         </table>
@@ -212,7 +213,6 @@
             <tr><th scope="row"><code>theme_overrides</code></th><td>Step 2, when it succeeds</td><td>The next successful step 2 replaces it. A new read keeps it.</td><td>Step 4, and the overview page.</td></tr>
             <tr><th scope="row"><code>fold</code></th><td>Step 2, when it succeeds</td><td>A new read clears it. A new plan replaces it.</td><td>Step 3.</td></tr>
             <tr><th scope="row"><code>overview</code></th><td>Steps 2 and 3</td><td>A new read clears it. A new plan replaces it.</td><td>The overview page, and steps 3 and 4.</td></tr>
-            <tr><th scope="row"><code>history</code></th><td>Steps 2 and 3</td><td>A new read clears it. A new plan replaces it.</td><td>Step 3 only, sent with the next request.</td></tr>
             <tr><th scope="row"><code>revisions</code></th><td>Step 3 adds the note</td><td>A new read and a new plan clear it.</td><td>The overview page.</td></tr>
             <tr><th scope="row"><code>brochure_path</code></th><td>Step 4</td><td>A new read, a new plan, and a revision clear it.</td><td>The download route and the overview page.</td></tr>
             <tr><th scope="row"><code>settings_form</code></th><td>The step 2 route, before the step runs. Kept even when the step fails.</td><td>A new read clears it.</td><td>The session page, to refill the form.</td></tr>

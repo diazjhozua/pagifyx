@@ -13,12 +13,13 @@ The original plan is built. This section is the reference for working on it.
 - Interface: local FastAPI + Jinja2 web app bound to 127.0.0.1. Start with `uv run pagifyx` (port 8000). It needs a `.env` file.
 - LLM: any OpenAI-compatible Chat Completions endpoint, configured through `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env`. Output is requested in the prompt, validated with pydantic, and retried once. Do not use provider-specific `response_format`.
 - Stack: Python 3.12 (`.python-version`), uv with `pyproject.toml` and `uv.lock`, hatchling build, src layout at `src/pagifyx/`.
-- Layout: modules are grouped by responsibility under `src/pagifyx/`: `core/` (config, models, folds, theme, fonts, brand), `reading/` (scraper, images, assets), `llm/` (client, prompts), `output/` (docx_builder), `workflow/` (service, session), `web/` (app, routes, templates, static). Imports point downward only: `core` imports nothing above it. Tests mirror the groups under `tests/`.
-- Plan: the model returns one `Overview` (fold, design, panels in print order). The fold is the model's choice unless the user picks one. `core/folds.py` `check_plan` checks the panel count (half 4, tri and z 6), one Cover as the last outside panel, Contact only with contact details, and image ids. `core/grounding.py` `check_grounding` rejects any number or email not in the website text or the form. A failed check gets one retry.
+- Layout: modules are grouped by responsibility under `src/pagifyx/`: `core/` (config, models, folds, grounding, untrusted, theme, fonts, brand), `reading/` (scraper, images, assets), `llm/` (client, prompts), `output/` (docx_builder), `workflow/` (service, session), `web/` (app, routes, templates, static). Imports point downward only: `core` imports nothing above it. Tests mirror the groups under `tests/`.
+- Plan: the model returns one `Overview` (fold, design, panels in print order). The fold is the model's choice unless the user picks one. `core/folds.py` `check_plan` checks the panel count (half 4, tri and z 6), one Cover as the last outside panel, Contact only with contact details, and image ids (ids the session lacks are cleared first by `drop_unknown_images`). `core/grounding.py` `check_grounding` rejects any number or email not in the website text or the form, and wording that the site does not support unless the panel or tagline is marked `generated`. A failed check gets one retry.
+- Untrusted text: website copy, pasted text, form fields, revision notes, and model output go through `core/untrusted.py` (`clean_text`, `clip`, `fence`) and the copy limits there. Prompts fence untrusted text between random BEGIN/END markers and state that it is data. Revisions are stateless: each sends the current plan and the note, both fenced, not the chat history.
 - Design: `Preset` (full-colour, night, paper) is chosen by the model from the site's own theme. Its primary and accent must come from the colour list `core/theme.py` `candidate_colours` builds from the site. `build_palette` derives paper and ink and darkens the primary until text reads at 4.5:1.
 - Brand (name, tagline, logo) lives in `core/brand.py` and `core/models.py`. Theme (palette, font) lives in `core/theme.py`. Keep them separate.
 - Workflow steps run under `Session.lock`. Compute the new state in locals and assign it only after the LLM call succeeds.
-- Module reference and a step-by-step code walkthrough: `docs/index.html` (static guide, update by hand when modules change).
+- Module reference and a step-by-step code walkthrough: `docs/index.html` (static guide, update by hand when modules change). Prompt-injection design, research, and experiments: `docs/prompt-injection.html`.
 - Setup and workflow files in place: `.gitignore` (ignores `.env`, `/output/`), `.env.template`.
 
 ## Working rules
@@ -30,7 +31,7 @@ The original plan is built. This section is the reference for working on it.
 ### Developer notes
 
 - Setup: `uv python install 3.12`, `uv sync`, `uv run playwright install chromium`. Copy `.env.template` to `.env` first. The app fails at startup without the three LLM variables.
-- Checks: `uv run ruff format src tests`, `uv run ruff check src tests`, `uv run pytest`. The 90 tests are offline. They use the `make_chat` fixture (scripted LLM) and monkeypatch `pagifyx.workflow.service.scrape_site`. Async tests use an `asyncio.run` helper, because pytest-asyncio is not installed.
+- Checks: `uv run ruff format src tests`, `uv run ruff check src tests`, `uv run pytest`. The 123 tests are offline. They use the `make_chat` fixture (scripted LLM) and monkeypatch `pagifyx.workflow.service.scrape_site`. Async tests use an `asyncio.run` helper, because pytest-asyncio is not installed.
 - Real-browser check: there is no fixture site in the repo. Serve a folder with `python -m http.server 8765` and call `scrape_site("http://127.0.0.1:8765/")`.
 - Image validation uses python-docx `Image.from_blob` (`images.is_embeddable`). It checks headers only, so truncated images can still embed.
 - Font detection reads the Windows registry (`core/fonts.py`). On other platforms every site font falls back to Calibri.
@@ -56,4 +57,5 @@ The original plan is built. This section is the reference for working on it.
 - Sessions live in memory and are lost on restart.
 - Logo capture only sees logos in the header or nav, or elements with "logo" in their class or alt. Other sites fall back to og:image. A dark logo on a dark cover has little contrast.
 - Inside faces look sparse when the site has little copy or few images. The lower half of a panel stays empty.
-- The `generated` flag is the model's own judgment. Code checks numbers and emails only, not invented claims such as "award-winning". The model also marks almost every panel as generated.
+- Grounding is lexical, not semantic. Code checks numbers, emails, and word overlap per sentence. Invented claims built from words the site uses still pass. Injected text that is already on the site passes too. The `generated` flag is honoured only when the wording is not on the site. The model also marks almost every panel as generated.
+- Site claims are trusted. A superlative or guarantee on the website, such as "cheapest in the world", can reach the cover, because code treats site copy as fact. Accepted as a known limit. Reasoning in `docs/prompt-injection.html`.

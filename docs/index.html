@@ -15,6 +15,7 @@
       <a href="index.html" aria-current="page">Code structure</a>
       <a href="pipeline.html">How it works</a>
       <a href="flow.html">End-to-end flow</a>
+      <a href="prompt-injection.html">Prompt injection</a>
     </nav>
   </header>
 
@@ -152,15 +153,15 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
         <ol class="chain">
           <li><code>web.choose_fold</code> stores the typed values in <code>session.settings_form</code>, so the settings page can show them again after a failed step. It parses the fold (blank lets the model choose), builds <code>ThemeOverrides</code> and <code>BrandOverrides</code> (with contact details) through the <code>build_*_overrides</code> helpers in <code>workflow/service.py</code>, and reads the logo upload.</li>
           <li><code>service.choose_fold</code> checks the logo upload before any model call. It must be 5 MB or smaller and a PNG or JPEG that Word can embed. Then it takes the session lock and builds the plan request with <code>prompts.plan_request</code>.</li>
-          <li>The model reply goes through the plan check in <code>service._plan_check</code>. The reply must use the chosen fold. It must pass <code>folds.check_plan</code>, which checks the panel count, exactly one Cover as the last outside panel, Contact at most once and only with contact details, a headline on every panel except Gallery, an image on every Gallery panel, and known images used at most once. Its primary and accent colours must come from the website's colour list. It must also pass <code>grounding.check_grounding</code>, so every number and email in the panel text must appear in the website text or the form.</li>
-          <li>Only after success does the service save the logo upload as <code>logo-upload-&lt;8 hex&gt;.&lt;ext&gt;</code>, delete the previous uploaded logo if the new one replaces it, and store the fold, overrides, overview, and chat history. A failed step writes no logo file, and the logo in use stays.</li>
+          <li>The model reply goes through the plan check in <code>service._plan_check</code>. The reply must use the chosen fold. It must pass <code>folds.check_plan</code>, which checks the panel count, exactly one Cover as the last outside panel, Contact at most once and only with contact details, a headline on every panel except Gallery, an image on every Gallery panel, and known images used at most once. Its primary and accent colours must come from the website's colour list. It must also pass <code>grounding.check_grounding</code>. Every number and email in the copy, the brand name, and the tagline must appear in the website text or the form. Wording the website does not support must be marked <code>generated</code>, and each sentence must share most of its words with the website text. Headlines are limited to six words and bodies to forty.</li>
+          <li>Only after success does the service save the logo upload as <code>logo-upload-&lt;8 hex&gt;.&lt;ext&gt;</code>, delete the previous uploaded logo if the new one replaces it, and store the fold, overrides, and overview. A failed step writes no logo file, and the logo in use stays.</li>
         </ol>
 
         <h3>3. Revise in chat</h3>
         <p><code>POST /sessions/{id}/revise</code> with a change request.</p>
         <ol class="chain">
-          <li><code>service.revise</code> sends the full chat history plus the request (<code>prompts.revision_request</code>) to the model. The reply goes through the same plan check, with the same fold.</li>
-          <li>On success it replaces the overview, appends the note text to <code>revisions</code>, adds the exchange to the history, and clears <code>brochure_path</code>. The earlier <code>.docx</code> is then no longer offered for download.</li>
+          <li><code>service.revise</code> sends the current plan and the revision note to the model (<code>prompts.revision_request</code>), each fenced as data. Earlier chat is not resent. The reply goes through the same plan check, with the same fold.</li>
+          <li>On success it replaces the overview, appends the note text to <code>revisions</code>, and clears <code>brochure_path</code>. The earlier <code>.docx</code> is then no longer offered for download.</li>
         </ol>
 
         <h3>4. Approve and download</h3>
@@ -198,7 +199,8 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
 │   │   ├── theme.py         palette (rgb, oklch, oklab) and font detection; resolved theme
 │   │   ├── fonts.py         installed-font check (Windows registry)
 │   │   ├── brand.py         logo choice; brand overrides
-│   │   └── grounding.py     numbers and emails must appear in the source
+│   │   ├── grounding.py     numbers, emails, and wording must match the source
+│   │   └── untrusted.py     cleaning, length limits, and fencing for untrusted text
 │   ├── reading/             read the company website
 │   │   ├── scraper.py       Playwright website reader
 │   │   ├── images.py        image selection and embeddability checks
@@ -262,7 +264,7 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
               </tr>
               <tr>
                 <th scope="row"><code>workflow/session.py</code></th>
-                <td>All state for one brochure: <code>id</code>, <code>url</code>, <code>directory</code>, <code>lock</code>, <code>analysis</code>, <code>images</code>, <code>logo_path</code>, <code>colour_candidates</code>, <code>detected_font</code>, <code>source_text</code>, <code>brand_overrides</code>, <code>theme_overrides</code>, <code>settings_form</code>, <code>fold</code>, <code>overview</code>, <code>history</code>, <code>revisions</code>, <code>brochure_path</code>, and <code>error</code>. The store is a dictionary in memory.</td>
+                <td>All state for one brochure: <code>id</code>, <code>url</code>, <code>directory</code>, <code>lock</code>, <code>analysis</code>, <code>images</code>, <code>logo_path</code>, <code>colour_candidates</code>, <code>detected_font</code>, <code>source_text</code>, <code>brand_overrides</code>, <code>theme_overrides</code>, <code>settings_form</code>, <code>fold</code>, <code>overview</code>, <code>revisions</code>, <code>brochure_path</code>, and <code>error</code>. The store is a dictionary in memory.</td>
                 <td><code>Session</code>, <code>SessionStore</code>, <code>commit_read()</code>, <code>clear_plan()</code>, <code>image_paths()</code></td>
               </tr>
               <tr>
@@ -402,7 +404,8 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
           The model returns one plan: a fold, a design, and the panels. The service checks the reply
           against the chosen fold, <code>folds.check_plan()</code>, the website colour list, and
           <code>grounding.check_grounding()</code>. <code>check_grounding()</code> rejects any number
-          or email in a panel's headline or body that is not in the website text or the form. The
+          or email in the copy, brand name, or tagline that is not in the website text or the form,
+          and wording the website does not support unless it is marked generated. The
           primary and accent colours must come from the website's own list, and the accent may be
           empty. A failed check makes the model retry once, with the error text.
         </p>
@@ -410,7 +413,7 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
         <h3>Steps commit only on success</h3>
         <p>
           Every service method that changes a session runs under <code>session.lock</code>. The
-          steps that call the model compute the new fold, overview, and history in local variables.
+          steps that call the model compute the new fold and overview in local variables.
           They assign them to the session only after the model call succeeds. A failed call therefore
           never leaves a mismatched plan, such as the old overview paired with a new fold.
         </p>
@@ -452,7 +455,7 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
           The tests run offline. The model is replaced by a scripted fake (the
           <code>make_chat</code> fixture in <code>conftest.py</code>). The browser is replaced by
           a monkeypatched <code>scrape_site</code>. Run them with <code>uv run pytest</code>. The
-          suite has 90 tests.
+          suite has 123 tests.
         </p>
         <div class="table-wrap">
           <table>
@@ -523,7 +526,8 @@ uv run pagifyx            # open http://127.0.0.1:8000</code></pre>
         <ul>
           <li>The Z-fold <code>.docx</code> is identical to the tri-fold. The "panels fold opposite ways" instruction is not printed.</li>
           <li>Inside faces look sparse when the site has little copy or few images. The lower half of a panel stays empty.</li>
-          <li>The <code>generated</code> flag is the model's own judgment. Code checks numbers and emails only, not invented claims. In practice the model marks almost every panel as generated.</li>
+          <li>Grounding is lexical. Code checks numbers, emails, and per-sentence word overlap. Invented claims phrased with the website's own words pass, and so does injected text that is already on the website. The <code>generated</code> flag is honoured only when the wording is not on the website. In practice the model marks almost every panel as generated.</li>
+          <li>Site claims are trusted. A superlative or guarantee on the website can reach the cover, because the code treats site copy as fact. This is accepted. See <code>docs/prompt-injection.html</code>.</li>
           <li>Sessions live in memory and are lost when the server restarts.</li>
           <li>Image checks read file headers only. A truncated image can still embed.</li>
           <li>Font detection only works on Windows. Elsewhere every site font falls back to Calibri.</li>

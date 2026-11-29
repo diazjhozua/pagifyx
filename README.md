@@ -85,7 +85,7 @@ uv run pytest
 uv run ruff check src tests
 ```
 
-The 90 tests run offline. They use a scripted model, so they need no API key and no network.
+The 123 tests run offline. They use a scripted model, so they need no API key and no network.
 
 ## Usage <a name = "usage"></a>
 
@@ -102,5 +102,6 @@ The Word file is saved in `output/<session id>/`, next to the downloaded images 
 - **Sessions are kept in memory.** Restarting the app ends every session. The files stay in `output/`, but a session cannot be reopened from them.
 - **Z-fold prints like tri-fold.** The Word file does not yet show the panels folding in opposite directions.
 - **Logo capture is best-effort.** It finds a logo in the header or navigation, or an element marked as a logo. Otherwise it uses the page's share image, which may not be the logo.
-- **Only numbers and emails are checked against the website.** Other claims need your review. The Generated flag comes from the model's own judgment, so check every flagged panel.
+- **Checks are word-based, not meaning-based.** pagifyx checks numbers, emails, and whether each sentence shares most of its words with the website. Invented claims phrased with the site's own words, or text the site itself publishes, still get through. Review every panel before you approve. The Generated flag marks wording the model wrote that is not on the site.
+- **Site copy is trusted.** Whatever the website says is treated as fact, including a superlative or a guarantee such as "cheapest in the world". Such a claim can reach the cover. Check the cover before you approve. The design and the reasoning are in `docs/prompt-injection.html`.
 - **Blocked sites stay blocked.** If a site refuses automated reading (for example, a 403 from bot protection), pagifyx reports the error. Use the paste-text option instead.
