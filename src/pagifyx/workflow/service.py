@@ -24,6 +24,7 @@ from pagifyx.core.theme import (
     detect_font_family,
     resolve_theme,
 )
+from pagifyx.core.untrusted import MAX_NOTE_CHARS, clean_text, clip
 from pagifyx.llm.client import ChatClient
 from pagifyx.llm.prompts import (
     analysis_request,
@@ -54,8 +55,9 @@ def site_text(pages: list[PageSnapshot]) -> str:
     """Join page text under source headers, capped at MAX_LLM_TEXT_CHARS."""
     sections = []
     for page in pages:
-        body = "\n".join(part for part in (page.meta_description, page.text) if part)
-        sections.append(f"## {page.title or page.url} ({page.url})\n{body}")
+        body = clean_text(" ".join(part for part in (page.meta_description, page.text) if part))
+        title = clean_text(page.title or page.url)
+        sections.append(f"## {title} ({page.url})\n{body}")
     return "\n\n".join(sections)[:MAX_LLM_TEXT_CHARS]
 
 
@@ -69,13 +71,13 @@ def build_brand_overrides(
     address: str,
 ) -> BrandOverrides:
     return BrandOverrides(
-        brand_name=brand_name.strip()[:80],
-        tagline=tagline.strip()[:160],
+        brand_name=clip(brand_name, 80),
+        tagline=clip(tagline, 160),
         logo_path=logo_path,
         contact=Contact(
-            phone=phone.strip()[:40] or None,
-            email=email.strip()[:120] or None,
-            address=address.strip()[:200] or None,
+            phone=clip(phone, 40) or None,
+            email=clip(email, 120) or None,
+            address=clip(address, 200) or None,
         ),
     )
 
@@ -233,7 +235,7 @@ class BrochureService:
 
     async def read_pasted_text(self, session: Session, text: str) -> None:
         """Fallback for blocked sites: analyze pasted text. No images or detected theme."""
-        text = text.strip()
+        text = clean_text(text)
         if not text:
             raise BrochureError("Paste some text from the site first.")
         source = text[:MAX_LLM_TEXT_CHARS]
@@ -300,7 +302,7 @@ class BrochureService:
             session.brochure_path = None
 
     async def revise(self, session: Session, message: str) -> None:
-        note = message.strip()
+        note = clip(message, MAX_NOTE_CHARS)
         if not note:
             raise BrochureError("Describe the change you want.")
         async with session.lock:
@@ -345,14 +347,19 @@ class BrochureService:
             theme = resolve_theme(
                 design.primary, design.accent, session.detected_font, session.theme_overrides
             )
-            session.brochure_path = build_brochure(
-                session.overview,
-                get_fold_spec(session.overview.fold),
-                brand,
-                theme,
-                session.image_paths(),
-                session.directory / "brochure.docx",
-            )
+            try:
+                session.brochure_path = build_brochure(
+                    session.overview,
+                    get_fold_spec(session.overview.fold),
+                    brand,
+                    theme,
+                    session.image_paths(),
+                    session.directory / "brochure.docx",
+                )
+            except ValueError as exc:
+                raise BrochureError(
+                    "The brochure could not be built from this plan. Ask for a revision."
+                ) from exc
             return session.brochure_path
 
     async def _analyze(self, text: str, lang: str) -> SiteAnalysis:
